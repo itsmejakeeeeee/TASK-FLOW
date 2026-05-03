@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaskFlow Pro // Scheduling & Reminders</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100vh; overflow: hidden; }
+        .task-done { opacity: 0.5; filter: grayscale(1); }
+        .task-done span { text-decoration: line-through; }
+        .glass { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(20px); }
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        #historyDrawer { transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .drawer-hidden { transform: translateX(100%); }
+        
+        /* Modal Transitions */
+        .modal-backdrop { transition: opacity 0.2s ease; }
+        .modal-content { transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+        .modal-hidden { pointer-events: none; opacity: 0; }
+        .modal-hidden .modal-content { transform: scale(0.95) translateY(10px); }
+    </style>
+</head>
+<body class="bg-[#F8FAFC] text-slate-900">
+
+    <div class="flex h-screen w-full flex-col md:flex-row overflow-hidden relative">
+        
+        <!-- SIDEBAR -->
+        <aside class="w-full md:w-72 bg-white border-b md:border-r border-slate-200 flex flex-col p-6 z-20">
+            <div class="flex items-center gap-3 mb-10">
+                <div class="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-200">
+                    <i data-lucide="calendar-clock" class="w-5 h-5 text-white"></i>
+                </div>
+                <h1 class="text-xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-500">TaskFlow</h1>
+            </div>
+
+            <div class="space-y-6 flex-1">
+                <nav class="space-y-2">
+                    <label class="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] px-3">Main Menu</label>
+                    <a href="#" class="flex items-center gap-3 p-3 bg-indigo-50 text-indigo-700 rounded-xl font-semibold text-sm transition-all">
+                        <i data-lucide="clock" class="w-4 h-4"></i>
+                        <span>Scheduling</span>
+                        <span id="badgeCount" class="ml-auto bg-indigo-200 text-indigo-800 px-2 py-0.5 rounded-lg text-[10px]">0</span>
+                    </a>
+                </nav>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT -->
+        <main class="flex-1 flex flex-col overflow-hidden relative">
+            <header class="px-6 py-4 md:px-10 md:py-6 flex items-center justify-between border-b border-slate-100 bg-white/80 glass sticky top-0 z-10">
+                <div class="flex flex-col">
+                    <h2 id="currentDate" class="font-bold text-slate-800 text-sm md:text-base leading-none"></h2>
+                    <span id="currentTime" class="text-xs font-medium text-indigo-500 mt-1"></span>
+                </div>
+                
+                <div class="flex items-center gap-2 md:gap-4">
+                    <div id="reminderToast" class="hidden animate-bounce flex items-center gap-2 bg-red-50 text-red-600 px-4 py-2 rounded-full text-[10px] font-bold border border-red-100">
+                        <i data-lucide="bell-ring" class="w-3 h-3"></i> Task Due!
+                    </div>
+                    
+                    <button onclick="openModal('taskModal')" class="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-lg shadow-indigo-100">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">New Task</span>
+                    </button>
+
+                    <button onclick="toggleCompletedSection()" id="toggleDoneBtn" class="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-600" title="Show/Hide Completed">
+                        <i data-lucide="eye" class="w-5 h-5"></i>
+                    </button>
+
+                    <button onclick="toggleHistory()" class="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-600 relative">
+                        <i data-lucide="history" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div class="flex-1 overflow-y-auto p-6 md:p-10 bg-[#F8FAFC] custom-scrollbar">
+                <div class="max-w-4xl mx-auto">
+                    <!-- Task Lists -->
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-3 text-slate-400 mb-6">
+                            <i data-lucide="list-todo" class="w-4 h-4"></i>
+                            <h2 class="text-xs font-bold uppercase tracking-widest">Active Schedule</h2>
+                        </div>
+                        <div id="activeTasks" class="space-y-3"></div>
+                        
+                        <!-- Empty State -->
+                        <div id="emptyIllustration" class="hidden text-center py-20 bg-white rounded-3xl border-2 border-dashed border-slate-200">
+                            <i data-lucide="sparkles" class="w-8 h-8 text-slate-300 mx-auto mb-4"></i>
+                            <p class="text-slate-400 font-medium">No pending tasks. Start scheduling!</p>
+                        </div>
+                    </div>
+
+                    <!-- Completed Section -->
+                    <div id="completedSection" class="mt-16 hidden">
+                        <div class="flex items-center gap-3 text-slate-400 mb-6">
+                            <i data-lucide="archive" class="w-4 h-4"></i>
+                            <h2 class="text-xs font-bold uppercase tracking-widest">Completed</h2>
+                        </div>
+                        <div id="completedTasks" class="space-y-3"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- HISTORY DRAWER -->
+        <div id="historyDrawer" class="fixed right-0 top-0 h-full w-80 bg-white shadow-2xl z-50 border-l border-slate-200 drawer-hidden flex flex-col">
+            <div class="p-6 border-b border-slate-100 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="history" class="w-4 h-4 text-indigo-500"></i>
+                    <h3 class="font-bold text-sm uppercase tracking-widest">Activity Log</h3>
+                </div>
+                <div class="flex items-center gap-1">
+                    <button onclick="openModal('clearHistoryModal')" class="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all" title="Clear History">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="toggleHistory()" class="p-2 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-900 transition-all">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="historyList" class="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar"></div>
+        </div>
+    </div>
+
+    <!-- MODAL: ADD/EDIT TASK -->
+    <div id="taskModal" class="fixed inset-0 z-[100] flex items-center justify-center modal-hidden">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeModal('taskModal')"></div>
+        <div class="modal-content relative w-full max-w-md bg-white rounded-3xl shadow-2xl m-4 overflow-hidden">
+            <div class="p-6 border-b border-slate-50 flex justify-between items-center">
+                <h3 id="modalTitle" class="font-bold text-slate-800">New Task</h3>
+                <button onclick="closeModal('taskModal')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <input type="hidden" id="editTaskId">
+                <div>
+                    <label class="block text-[10px] font-bold text-slate-400 uppercase mb-2">Task Description</label>
+                    <input type="text" id="taskInput" class="w-full p-4 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-slate-700" placeholder="What needs to be done?">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold text-slate-400 uppercase mb-2">Due Date & Time</label>
+                    <div class="relative">
+                        <i data-lucide="calendar" class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
+                        <input type="datetime-local" id="taskSchedule" class="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none text-slate-700">
+                    </div>
+                </div>
+            </div>
+            <div class="p-6 bg-slate-50/50 flex gap-3">
+                <button onclick="closeModal('taskModal')" class="flex-1 py-3 text-sm font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition-all">Cancel</button>
+                <button id="saveTaskBtn" onclick="saveTask()" class="flex-1 py-3 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all shadow-lg shadow-indigo-100">Create Task</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: DELETE CONFIRMATION -->
+    <div id="deleteModal" class="fixed inset-0 z-[100] flex items-center justify-center modal-hidden">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeModal('deleteModal')"></div>
+        <div class="modal-content relative w-full max-w-xs bg-white rounded-3xl shadow-2xl m-4 p-8 text-center">
+            <div class="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="alert-circle" class="w-8 h-8"></i>
+            </div>
+            <h3 class="font-bold text-slate-800 text-lg mb-2">Delete Task?</h3>
+            <p class="text-slate-500 text-sm mb-6">This action cannot be undone.</p>
+            <div class="flex gap-3">
+                <button onclick="closeModal('deleteModal')" class="flex-1 py-3 text-xs font-bold text-slate-400 hover:bg-slate-100 rounded-xl">Cancel</button>
+                <button id="confirmDeleteBtn" class="flex-1 py-3 text-xs font-bold text-white bg-red-500 hover:bg-red-600 rounded-xl shadow-lg shadow-red-100">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: CLEAR HISTORY -->
+    <div id="clearHistoryModal" class="fixed inset-0 z-[100] flex items-center justify-center modal-hidden">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeModal('clearHistoryModal')"></div>
+        <div class="modal-content relative w-full max-w-xs bg-white rounded-3xl shadow-2xl m-4 p-8 text-center">
+            <div class="w-16 h-16 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="trash-2" class="w-8 h-8"></i>
+            </div>
+            <h3 class="font-bold text-slate-800 text-lg mb-2">Clear Activity?</h3>
+            <p class="text-slate-500 text-sm mb-6">Wipe the entire activity log permanently?</p>
+            <div class="flex gap-3">
+                <button onclick="closeModal('clearHistoryModal')" class="flex-1 py-3 text-xs font-bold text-slate-400 hover:bg-slate-100 rounded-xl">Back</button>
+                <button onclick="confirmClearHistory()" class="flex-1 py-3 text-xs font-bold text-white bg-slate-900 hover:bg-black rounded-xl">Clear All</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TASKS_KEY = 'taskflow_sched_tasks_v2';
+        const HISTORY_KEY = 'taskflow_sched_history_v2';
+        const SETTINGS_KEY = 'taskflow_settings_v2';
+
+        let tasks = JSON.parse(localStorage.getItem(TASKS_KEY)) || [];
+        let history = JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+        let settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || { showCompleted: true };
+        let showCompleted = settings.showCompleted;
+        let notifiedTasks = new Set();
+
+        // Modal Helpers
+        function openModal(id) {
+            document.getElementById(id).classList.remove('modal-hidden');
+            if(id === 'taskModal') {
+                document.getElementById('modalTitle').innerText = 'New Task';
+                document.getElementById('saveTaskBtn').innerText = 'Create Task';
+                document.getElementById('editTaskId').value = '';
+                document.getElementById('taskInput').value = '';
+                document.getElementById('taskSchedule').value = '';
+                setTimeout(() => document.getElementById('taskInput').focus(), 100);
+            }
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('modal-hidden');
+        }
+
+        // Logic
+        const playNotificationSound = () => {
+            try {
+                const context = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = context.createOscillator();
+                const gain = context.createGain();
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(523.25, context.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(880, context.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.1, context.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.5);
+                oscillator.connect(gain);
+                gain.connect(context.destination);
+                oscillator.start();
+                oscillator.stop(context.currentTime + 0.5);
+            } catch (e) {}
+        };
+
+        function updateDateTime() {
+            const now = new Date();
+            document.getElementById('currentDate').innerText = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+            document.getElementById('currentTime').innerText = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+
+        function toggleHistory() {
+            document.getElementById('historyDrawer').classList.toggle('drawer-hidden');
+        }
+
+        function toggleCompletedSection() {
+            showCompleted = !showCompleted;
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showCompleted }));
+            render();
+        }
+
+        function confirmClearHistory() {
+            history = [];
+            save();
+            closeModal('clearHistoryModal');
+        }
+
+        function save() {
+            localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+            render();
+        }
+
+        function saveTask() {
+            const input = document.getElementById('taskInput');
+            const schedule = document.getElementById('taskSchedule');
+            const editId = document.getElementById('editTaskId').value;
+            
+            if (!input.value.trim()) return;
+
+            if (editId) {
+                tasks = tasks.map(t => t.id == editId ? { ...t, text: input.value.trim(), deadline: schedule.value || null } : t);
+                logAction(input.value.trim(), 'edited');
+            } else {
+                const newTask = {
+                    id: Date.now(),
+                    text: input.value.trim(),
+                    deadline: schedule.value || null,
+                    status: 'pending'
+                };
+                tasks.push(newTask);
+                logAction(newTask.text, 'created');
+            }
+            
+            closeModal('taskModal');
+            save();
+        }
+
+        function editTask(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+            
+            openModal('taskModal');
+            document.getElementById('modalTitle').innerText = 'Edit Task';
+            document.getElementById('saveTaskBtn').innerText = 'Update Task';
+            document.getElementById('editTaskId').value = task.id;
+            document.getElementById('taskInput').value = task.text;
+            document.getElementById('taskSchedule').value = task.deadline || '';
+        }
+
+        function confirmDelete(id) {
+            const btn = document.getElementById('confirmDeleteBtn');
+            btn.onclick = () => {
+                const task = tasks.find(t => t.id === id);
+                if (task) {
+                    logAction(task.text, 'deleted');
+                    tasks = tasks.filter(t => t.id !== id);
+                    save();
+                }
+                closeModal('deleteModal');
+            };
+            openModal('deleteModal');
+        }
+
+        function toggleTask(id) {
+            tasks = tasks.map(t => {
+                if (t.id === id) {
+                    const newStatus = t.status === 'pending' ? 'completed' : 'pending';
+                    logAction(t.text, newStatus === 'completed' ? 'finished' : 'reverted');
+                    return { ...t, status: newStatus };
+                }
+                return t;
+            });
+            save();
+        }
+
+        function logAction(text, action) {
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            history.unshift({ text, action, time });
+            if (history.length > 50) history.pop();
+        }
+
+        function render() {
+            const activeList = document.getElementById('activeTasks');
+            const completedList = document.getElementById('completedTasks');
+            const historyList = document.getElementById('historyList');
+            const empty = document.getElementById('emptyIllustration');
+            const compSection = document.getElementById('completedSection');
+            const badgeCount = document.getElementById('badgeCount');
+            const toggleIcon = document.querySelector('#toggleDoneBtn i');
+
+            activeList.innerHTML = '';
+            completedList.innerHTML = '';
+            historyList.innerHTML = '';
+
+            const pending = tasks.filter(t => t.status === 'pending');
+            const done = tasks.filter(t => t.status === 'completed');
+            
+            badgeCount.innerText = pending.length;
+            empty.classList.toggle('hidden', pending.length > 0);
+            
+            if(toggleIcon) toggleIcon.setAttribute('data-lucide', showCompleted ? 'eye' : 'eye-off');
+            compSection.classList.toggle('hidden', !showCompleted || done.length === 0);
+
+            tasks.forEach(task => {
+                const isDone = task.status === 'completed';
+                const now = new Date().getTime();
+                const isUrgent = !isDone && task.deadline && (new Date(task.deadline).getTime() - now < 3600000);
+
+                const item = document.createElement('div');
+                item.className = `group flex items-center justify-between p-5 bg-white border rounded-2xl transition-all hover:shadow-lg ${isDone ? 'task-done border-slate-100' : 'border-slate-100'} ${isUrgent ? 'border-red-200 bg-red-50/30' : ''}`;
+                
+                const deadlineLabel = task.deadline ? `
+                    <div class="flex items-center gap-1 mt-1 text-[10px] ${isUrgent ? 'text-red-500 font-bold' : 'text-slate-400'}">
+                        <i data-lucide="clock" class="w-3 h-3"></i>
+                        ${new Date(task.deadline).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}
+                    </div>
+                ` : '';
+
+                item.innerHTML = `
+                    <div class="flex items-center gap-5 flex-1 cursor-pointer">
+                        <div onclick="toggleTask(${task.id})" class="w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${isDone ? 'bg-emerald-500 border-emerald-500 shadow-md' : 'border-slate-200 hover:border-indigo-400'}">
+                            ${isDone ? '<i data-lucide="check" class="w-3.5 h-3.5 text-white"></i>' : ''}
+                        </div>
+                        <div onclick="editTask(${task.id})" class="flex-1">
+                            <span class="font-medium text-slate-700 text-sm md:text-base">${task.text}</span>
+                            ${deadlineLabel}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all">
+                        <button onclick="editTask(${task.id})" class="p-2 text-slate-300 hover:text-indigo-500 hover:bg-indigo-50 rounded-xl transition-all">
+                            <i data-lucide="edit-3" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="confirmDelete(${task.id})" class="p-2 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+                if (isDone) completedList.appendChild(item);
+                else activeList.appendChild(item);
+            });
+
+            history.forEach(item => {
+                const h = document.createElement('div');
+                h.className = "relative pl-6 border-l-2 border-indigo-100 py-1";
+                const dotColor = item.action === 'finished' ? 'bg-emerald-500' : item.action === 'deleted' ? 'bg-red-500' : item.action === 'edited' ? 'bg-amber-500' : 'bg-indigo-500';
+                h.innerHTML = `
+                    <div class="absolute -left-[5px] top-2 w-2 h-2 rounded-full ${dotColor}"></div>
+                    <div class="flex justify-between items-start">
+                        <p class="text-[11px] font-bold uppercase text-slate-400">${item.action}</p>
+                        <span class="text-[10px] text-slate-300">${item.time}</span>
+                    </div>
+                    <p class="text-xs text-slate-600 font-medium truncate mt-0.5">${item.text}</p>
+                `;
+                historyList.appendChild(h);
+            });
+            lucide.createIcons();
+        }
+
+        setInterval(() => {
+            const now = new Date();
+            let hasUrgent = false;
+            tasks.forEach(task => {
+                if (task.status === 'pending' && task.deadline) {
+                    const diff = new Date(task.deadline).getTime() - now.getTime();
+                    if (diff <= 60000 && diff > -1000) {
+                        hasUrgent = true;
+                        if (!notifiedTasks.has(task.id)) {
+                            playNotificationSound();
+                            notifiedTasks.add(task.id);
+                            if (Notification.permission === "granted") new Notification("Task Due Now!", { body: task.text });
+                        }
+                    }
+                }
+            });
+            document.getElementById('reminderToast').classList.toggle('hidden', !hasUrgent);
+        }, 5000);
+
+        render();
+    </script>
+</body>
+</html>
